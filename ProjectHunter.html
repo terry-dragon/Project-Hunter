@@ -5098,21 +5098,39 @@ function netWipe(mid,done){
     box.style.width=box.style.height=Math.max(0,sz)+'px';setTimeout(step,16.7);};
   box.style.width=box.style.height=big+'px';setTimeout(step,16.7);
 }
+function netCollectPursuers(dx,dy){
+  /* hunters that have actually spotted a player and can still reach the door: they walk there and come through after the player */
+  const W=mazeCols,Hh=mazeRows,dist=new Map(),q=[[dx,dy]];dist.set(dy*W+dx,0);
+  for(let qi=0;qi<q.length;qi++){const[x,y]=q[qi],d=dist.get(y*W+x);if(d>45)continue;
+    for(const[ox,oy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+ox,ny=y+oy;if(nx<0||ny<0||nx>=W||ny>=Hh||maze[ny][nx]!==0)continue;const k=ny*W+nx;if(dist.has(k))continue;dist.set(k,d+1);q.push([nx,ny]);}}
+  const out=[];
+  for(const h of [enemy,...debugExtraHunters]){if(!h||!h.active||(h.stunTimer|0)>0||!h.chasing)continue;
+    const d=dist.get((h.gridY|0)*W+(h.gridX|0));if(d===undefined)continue;
+    out.push({h,frames:Math.round(31+d/Math.max(.1,h.speed||.18))});}
+  return out;
+}
+function netHunterArrive(h,toLv,x,y){
+  const nh=Object.assign({},h,{x,y,gridX:x,gridY:y,active:true,stunTimer:0,moveTimer:0,hesitation:0,deadEnds:new Set(),oscillationCount:0,waveSpawned:true,chasing:true,chaseUntil:Date.now()+9000,tgt:player,lastSeen:{x:Math.round(player.gridX),y:Math.round(player.gridY)}});
+  if(currentLevel===toLv){debugExtraHunters.push(nh);try{window._netDoorPoof(x,y,'#f43f5e');}catch(_){}}
+  else{const H=NET.hsv[toLv]||(NET.hsv[toLv]={e:null,x:[]});H.x.push(nh);}
+}
 function netGoLevel(dir){
   if(NET._winBusy||NET.me.dead)return;NET._winBusy=true;
   try{player.isDashing=false;player.jumpState=null;bombButtonHeld=false;}catch(_){}
-  let follow=0;
-  try{if(dir>0&&netIsHost()&&enemy.active&&!enemy.stunTimer){const dd=Math.hypot(enemy.x-exitDoors.x,enemy.y-exitDoors.y);if(dd<=14)follow=Math.round(31+dd*6);}}catch(_){}
+  let pursuers=[];const fromLv=currentLevel,toLv=currentLevel+dir;
+  try{if(netIsHost())pursuers=netCollectPursuers(dir>0?exitDoors.x:0,dir>0?exitDoors.y:1);}catch(_){}
   netWipe(()=>{
     try{playSound('win');}catch(_){}
+    try{if(pursuers.length){pursuers.forEach(q=>{if(q.h===enemy){enemy.active=false;NET._leftGone=true;}});debugExtraHunters=debugExtraHunters.filter(h=>!pursuers.some(q=>q.h===h));}}catch(_){}
     currentLevel=Math.max(0,currentLevel+dir);
     try{overlayScreen.classList.add('hidden');}catch(_){}
     if(window._onlineCustom){try{singleHudExit();}catch(_){}window._startOnlineCustom();}
     else{initLevel();gameState='PLAYING';startTimers();}
     if(dir<0&&exitDoors.x>=0){player.gridX=player.x=exitDoors.x;player.gridY=player.y=exitDoors.y;}
     NET.exitArmed=false;NET.backArmed=false;
-    try{window._netDoorPoof(dir<0?exitDoors.x:0,dir<0?exitDoors.y:1,'#fff');}catch(_){}
-    if(follow){const lvT=currentLevel;setTimeout(()=>{try{if(currentLevel!==lvT||!netIsHost())return;enemy.gridX=enemy.x=0;enemy.gridY=enemy.y=1;enemy.active=true;enemy.stunTimer=0;enemy.hesitation=0;window._netDoorPoof(0,1,'#f43f5e');}catch(_){}},follow*16.7);}
+    const ax=dir<0?exitDoors.x:0,ay=dir<0?exitDoors.y:1;
+    try{window._netDoorPoof(ax,ay,'#fff');}catch(_){}
+    pursuers.forEach(q=>{setTimeout(()=>{try{netHunterArrive(q.h,toLv,ax,ay);}catch(_){}},q.frames*16.7);});
   },()=>{NET._winBusy=false;});
 }
 (function(){const hw=typeof handleWinLevel==='function'?handleWinLevel:null;if(!hw)return;
@@ -5138,11 +5156,11 @@ function netSaveLeave(){
   if(!(window._onlineSession&&NET.room&&NET.lvBase&&NET.lvLive!==undefined))return;
   try{const d=netDelta();if(d){const W=netWL(NET.lvLive);d.dc.forEach(v=>W.dc.add(v));d.pk.forEach(v=>W.pk.add(v));d.sw.forEach(v=>W.sw.add(v));d.ch.forEach(v=>W.ch.add(v));if(d.ex)W.ex=1;}}catch(_){}
   try{const sn=h=>({x:h.x,y:h.y,gridX:h.gridX,gridY:h.gridY,active:!!h.active,stunTimer:h.stunTimer|0});
-    NET.hsv[NET.lvLive]={e:sn(enemy),x:debugExtraHunters.slice(),spawnLeft:enemySpawnTimeLeft};debugExtraHunters=[];}catch(_){}
+    const old=NET.hsv[NET.lvLive];NET.hsv[NET.lvLive]={e:sn(enemy),x:debugExtraHunters.slice(),spawnLeft:enemySpawnTimeLeft,gone:!!((old&&old.gone)||NET._leftGone)};NET._leftGone=false;debugExtraHunters=[];}catch(_){}
 }
 function netRestoreHunters(){
   try{const H=NET.hsv&&NET.hsv[currentLevel|0];window._backDoor=(currentLevel>0&&!window._onlineCustom)?{x:0,y:1}:null;
-    if(!H||!netIsHost())return;Object.assign(enemy,H.e);enemy.deadEnds&&enemy.deadEnds.clear&&enemy.deadEnds.clear();debugExtraHunters=H.x||[];
+    if(!H||!netIsHost())return;if(H.e)Object.assign(enemy,H.e);enemy.deadEnds&&enemy.deadEnds.clear&&enemy.deadEnds.clear();debugExtraHunters=H.x||[];if(H.gone)enemySpawnTimeLeft=1e9;
     if(H.e.active&&typeof enemyContainer!=='undefined'){}
   }catch(_){}
 }
