@@ -5375,38 +5375,48 @@ function netCpuFree(){const W=mazeCols,H=mazeRows,seen=new Set(['0,1']),q=[[0,1]
   for(let i=0;i<q.length&&out.length<80;i++){const[x,y]=q[i];out.push([x,y]);for(const[ox,oy]of[[1,0],[0,1],[-1,0],[0,-1]]){const nx=x+ox,ny=y+oy,k=nx+','+ny;if(nx<0||ny<0||nx>=W||ny>=H||maze[ny][nx]!==0||seen.has(k))continue;seen.add(k);q.push([nx,ny]);}}
   return out;}
 function netCpuSpawn(c,i,cells){const f=cells[Math.min(cells.length-1,1+i%Math.max(1,cells.length-1))]||[0,1];c.x=c.tx=f[0];c.y=c.ty=f[1];c.dead=false;c.dt=0;c.wait=10+Math.random()*40;}
+/* every CPU lives in its own room: they drift between rooms on their own, so you can test the ahead/behind tags */
 function netCpuTick(){
   const rm=window._mmRoom;if(!rm||!netIsHost()||gameState!=='PLAYING')return;
-  const n=window._cpuCount(rm,rm.maxPlayers||2);let cells=null;
+  const n=window._cpuCount(rm,rm.maxPlayers||2);let cells=null;const me=currentLevel;
   while(NET.cpu.length>n)NET.cpu.pop();
-  if(NET.cpuLv!==currentLevel){NET.cpuLv=currentLevel;NET.cpu.length=0;}
-  while(NET.cpu.length<n){cells=cells||netCpuFree();const c={};netCpuSpawn(c,NET.cpu.length,cells);NET.cpu.push(c);}
-  for(const c of NET.cpu){
-    if(c.dead){if(--c.dt<=0){cells=cells||netCpuFree();netCpuSpawn(c,NET.cpu.indexOf(c),cells);}continue;}
-    /* wander: pick a neighbouring open cell, glide to it */
+  while(NET.cpu.length<n){const c={lv:me,hop:300+Math.random()*500};cells=cells||netCpuFree();netCpuSpawn(c,NET.cpu.length,cells);NET.cpu.push(c);}
+  if(NET.cpuLv!==me){NET.cpuLv=me;cells=netCpuFree();NET.cpu.forEach((c,k)=>{if(c.lv===me)netCpuSpawn(c,k,cells);});}   /* CPUs already in the room I enter start by the door */
+  NET.cpu.forEach((c,k)=>{
+    if(c.dead){if(--c.dt<=0){cells=cells||netCpuFree();netCpuSpawn(c,k,cells);}}
+    /* hop to another room now and then (mostly forward) */
+    if(!c.dead&&--c.hop<=0){c.hop=360+Math.random()*540;const up=(c.lv<me+3&&Math.random()<.65)||c.lv===0,nl=Math.max(0,c.lv+(up?1:-1));
+      if(c.lv===me){try{window._netDoorPoof(up?exitDoors.x:0,up?exitDoors.y:1,(window._cpuCols(rm)[k])||'#fff');}catch(_){}}
+      c.lv=nl;if(nl===me){cells=cells||netCpuFree();netCpuSpawn(c,k,cells);try{window._netDoorPoof(0,1,(window._cpuCols(rm)[k])||'#fff');}catch(_){}}}
+    if(c.dead||c.lv!==me)return;
     const dx=c.tx-c.x,dy=c.ty-c.y,d=Math.hypot(dx,dy);
     if(d>.06){c.x+=dx/d*.06;c.y+=dy/d*.06;}
     else{c.x=c.tx;c.y=c.ty;if(--c.wait<=0){const opts=[[1,0],[-1,0],[0,1],[0,-1]].filter(([ox,oy])=>maze[c.ty+oy]&&maze[c.ty+oy][c.tx+ox]===0);if(opts.length){const[o1,o2]=opts[Math.floor(Math.random()*opts.length)];c.tx+=o1;c.ty+=o2;}c.wait=8+Math.random()*50;}}
-    /* KO: blast cells that are live, or a hunter on top of them */
     const cx=Math.round(c.x),cy=Math.round(c.y);let hit=false;
     for(const f of bombFlames){if((f.age||0)<(f.delay||0)||(f.age||0)<(f.hitAt||0))continue;if(f.shrinkAt!==null&&f.shrinkAt!==undefined&&f.age>=f.shrinkAt+10)continue;
       if(f.dangerous?(Math.abs(c.x-f.x)<.5&&Math.abs(c.y-f.y)<.5):(f.x===cx&&f.y===cy)){hit=true;break;}}
     if(!hit)for(const h of [enemy,...debugExtraHunters]){if(h&&h.active&&!(h.stunTimer>0)&&Math.hypot(h.gridX-c.x,h.gridY-c.y)<.7){hit=true;break;}}
     if(hit){c.dead=true;c.dt=180;}
-  }
-  if((NET.fc|0)%3===0){try{NET.room.presence({cpuS:NET.cpu.map(c=>[+c.x.toFixed(2),+c.y.toFixed(2),c.dead?1:0]),cpuL:currentLevel});}catch(_){}}
+  });
+  if((NET.fc|0)%3===0){try{NET.room.presence({cpuS:NET.cpu.map(c=>[+c.x.toFixed(2),+c.y.toFixed(2),c.dead?1:0,c.lv]),cpuL:currentLevel});}catch(_){}}
 }
 function netCpuView(){
-  if(netIsHost())return NET.cpu.map(c=>({x:c.x,y:c.y,dead:c.dead}));
+  if(netIsHost())return NET.cpu.map(c=>({x:c.x,y:c.y,dead:c.dead,lv:c.lv,live:true}));
   const hp=NET.room&&NET.room.peers().find(q=>q.presence&&q.presence.app==='ms'&&q.presence.host);
-  if(!hp||!Array.isArray(hp.presence.cpuS)||hp.presence.cpuL!==netLV())return[];
-  return hp.presence.cpuS.map(a=>({x:a[0],y:a[1],dead:!!a[2]}));
+  if(!hp||!Array.isArray(hp.presence.cpuS))return[];
+  const hl=hp.presence.cpuL,me=netLV();let cells=null;
+  return hp.presence.cpuS.map((a,k)=>{const lv=a[3]|0;
+    if(lv===hl&&hl===me)return{x:a[0],y:a[1],dead:!!a[2],lv,live:true};
+    cells=cells||netCpuFree();const f=cells[Math.min(cells.length-1,1+k%Math.max(1,cells.length-1))]||[0,1];   /* host isn't there: they just idle by the door */
+    return{x:f[0],y:f[1],dead:!!a[2],lv,live:false};});
 }
 window._cpuDead=function(i){try{const v=netCpuView()[i];return v?v.dead:false;}catch(_){return false;}};
+window._cpuLv=function(i,fallback){try{const v=netCpuView()[i];return v?v.lv:fallback;}catch(_){return fallback;}};
 function netCpuDraw(c,cs){
-  const list=netCpuView(),cols=window._cpuCols(window._mmRoom||{me:{}});
+  const list=netCpuView(),cols=window._cpuCols(window._mmRoom||{me:{}}),me=netLV();
   for(let i=0;i<list.length;i++){
     const q=list[i];let v=NET.cpuV[i];if(!v)v=NET.cpuV[i]={x:q.x,y:q.y,dead:false,parts:[]};
+    if(q.lv!==me){v.x=q.x;v.y=q.y;v.dead=q.dead;continue;}
     if(Math.abs(q.x-v.x)+Math.abs(q.y-v.y)>3){v.x=q.x;v.y=q.y;}else{v.x+=(q.x-v.x)*.35;v.y+=(q.y-v.y)*.35;}
     const col=cols[i]||'#9ca3af';
     if(q.dead&&!v.dead){v.parts=[];for(let k=0;k<14;k++){const a=(Math.PI*2*k/14)+(Math.random()-.5)*.25,sp=.09+Math.random()*.13;v.parts.push({x:v.x+.5,y:v.y+.5,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:34,max:34,size:.10+Math.random()*.08});}}
@@ -5987,7 +5997,7 @@ wrapEntry('#lc-title-button',true);
       out.push({id:p.peer,name:(pr.name||pr.nm||'?'),col:pr.col||'#94a3b8',lv:self?myLv:(pr.lv===undefined?myLv:pr.lv),myLv,
         dead:self?!!NET.me.dead:!!pr.dead,afk:self?!!document.hidden:!!pr.afk,hu:self?((player.stunTimer|0)>0||(player.dizzyFrames|0)>0):!!pr.hu});}
     try{const rm=window._mmRoom;if(rm){const mx=rm.maxPlayers||2,n=window._cpuCount(rm,mx),cc=window._cpuCols(rm);
-      for(let k=0;k<n;k++)out.push({id:'cpu'+k,cpu:true,name:'CPU',col:cc[k]||'#9ca3af',lv:myLv,myLv,dead:!!(window._cpuDead&&window._cpuDead(k)),afk:false,hu:false});}}catch(_){}
+      for(let k=0;k<n;k++)out.push({id:'cpu'+k,cpu:true,name:'CPU',col:cc[k]||'#9ca3af',lv:(window._cpuLv?window._cpuLv(k,myLv):myLv),myLv,dead:!!(window._cpuDead&&window._cpuDead(k)),afk:false,hu:false});}}catch(_){}
     return out;
   }
   function layout(){
