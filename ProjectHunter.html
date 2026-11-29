@@ -5526,16 +5526,17 @@ function updateStagePreview(){
 (function(){const fit=()=>{document.querySelectorAll('.lb-pname').forEach(e=>{if(!e.offsetParent)return;const k=e.textContent+'|'+e.clientWidth+'|'+(e.parentElement&&e.parentElement.clientWidth);if(e.dataset.fk===k)return;e.style.fontSize='';let fs=parseFloat(getComputedStyle(e).fontSize)||12,n=0;e.style.overflow='visible';while(e.scrollWidth>e.clientWidth+1&&fs>5&&n++<40){fs-=.5;e.style.fontSize=fs+'px';}e.dataset.fk=e.textContent+'|'+e.clientWidth+'|'+(e.parentElement&&e.parentElement.clientWidth);});};setInterval(fit,300);})();
 window._cpuCount=function(room,mx){let n=0;try{if(room.me&&room.me.host)n=room.cpu|0;else{const hp=NET.room&&NET.room.peers().find(q=>q.presence&&q.presence.app==='ms'&&q.presence.host);n=hp?(hp.presence.cpu|0):0;}}catch(_){}return Math.max(0,Math.min(n,mx-room.players.length));};
 (function(){
-  const st=document.createElement('style');st.textContent=`#lb-cpu{display:flex;gap:8px;align-items:stretch;margin-top:10px}
-#lb-cpu .lb-cpu-l{display:flex;flex-direction:column;gap:6px;flex:1}
-#lb-cpu .lb-cpu-r{display:flex;flex-direction:column;gap:6px;width:clamp(30px,5vmin,40px)}
-#lb-cpu button{border:clamp(2px,.4vmin,4px) solid #111;background:#fff;box-shadow:0 3px 0 #111;font:900 italic clamp(11px,2.2vmin,15px)/1 system-ui,sans-serif;cursor:pointer;padding:.35em .6em;touch-action:manipulation}
-#lb-cpu .lb-cpu-l button{border-radius:999px}#lb-cpu .lb-cpu-r button{border-radius:999px;flex:1;font-size:clamp(16px,3.4vmin,22px);padding:0}
-#lb-cpu button:active{transform:translateY(2px);box-shadow:0 1px 0 #111}
+  const st=document.createElement('style');st.textContent=`#lb-cpu{display:flex;gap:clamp(8px,1.8vmin,14px);align-items:stretch;margin-top:4px}
+#lb-cpu .lb-cpu-l{display:flex;flex-direction:column;gap:clamp(8px,1.8vmin,12px)}
+#lb-cpu .lb-cpu-r{display:flex;flex-direction:row;gap:clamp(8px,1.8vmin,12px)}
+#lb-cpu button{padding:.5em 1.4em .6em;border:clamp(3px,.6vmin,5px) solid #111;border-radius:999px;color:#fff;font:900 italic clamp(12px,2.4vmin,16px)/1 system-ui,sans-serif;text-shadow:1.5px 1.5px 0 #111;box-shadow:0 4px 0 #111;cursor:pointer;touch-action:manipulation}
+#lb-cpu .g{background:linear-gradient(180deg,#14532d,#22c55e)}#lb-cpu .r{background:linear-gradient(180deg,#7f1d1d,#ef4444)}
+#lb-cpu .lb-cpu-r button{padding:0 .55em;font-size:clamp(18px,3.8vmin,26px);min-width:2.2em}
+#lb-cpu button:active{transform:translateY(3px);box-shadow:0 1px 0 #111}
 .lb-prow.cpu .lb-pname{color:#4b5563}`;document.head.appendChild(st);
-  const rows=document.getElementById('lb-player-rows');if(!rows)return;
-  const d=document.createElement('div');d.id='lb-cpu';d.innerHTML='<div class="lb-cpu-l"><button type="button" id="lb-cpu-fill">Fill</button><button type="button" id="lb-cpu-clear">Clear</button></div><div class="lb-cpu-r"><button type="button" id="lb-cpu-plus">+</button><button type="button" id="lb-cpu-minus">&minus;</button></div>';
-  rows.after(d);
+  const rows=document.getElementById('lb-maxscr');if(!rows)return;
+  const d=document.createElement('div');d.id='lb-cpu';d.innerHTML='<div class="lb-cpu-l"><button type="button" class="g" id="lb-cpu-fill">Fill</button><button type="button" class="r" id="lb-cpu-clear">Clear</button></div><div class="lb-cpu-r"><button type="button" class="g" id="lb-cpu-plus">+</button><button type="button" class="r" id="lb-cpu-minus">&minus;</button></div>';
+  rows.insertBefore(d,rows.querySelector('.lb-max-note'));
   let tm=0;
   const room=()=>window._mmRoom,mxOf=()=>room().maxPlayers||2;
   const set=n=>{const r=room();if(!r||!r.me.host)return;r.cpu=Math.max(0,Math.min(n,mxOf()-r.players.length));try{if(NET.room)NET.room.presence({cpu:r.cpu});}catch(_){}refreshLobby();};
